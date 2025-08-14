@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "log_parser"
+version = "0.1.0"
+description = "Package to parse data from poll constructor logs"
+readme = "README.md"
+license = { file = "LICENSE" }
+authors = [
+    { name="Jajamesi", email="pipipupu@donttextme.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "fastparquet>=2024.11.0",
+    "pandas>=2.3.1",
+    "pyarrow>=21.0.0",
+    "pydantic>=2.11.7",
+    "pytest>=8.4.1",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
