@@ -70,6 +70,23 @@ def is_valid_endpoint(endpoint: Union[str, None], endpoints: Optional[Set[str]])
     return miss if (miss:=endpoints is None) else (endpoint in endpoints)
 
 
+def is_valid_utm(utm: Union[str, None], utms: Optional[Set[str]]) -> bool:
+    """
+    Check whether an endpoint is valid and present in the given set.
+
+    Args:
+        utm: The utm string to check.
+        utms: An optional set of allowed utms. If None, all utms are allowed.
+
+    Returns:
+        True if valid, False otherwise.
+    """
+    if utm is None:
+        return False
+
+    return miss if (miss:=utms is None) else (utm in utms)
+
+
 def match_log_pattern(log: str) -> re.Match:
     """
     Match a log line against the predefined regex pattern.
@@ -142,7 +159,11 @@ def parse_query(parsed_url: ParseResult) -> tuple[Union[str, None], Union[str, N
     )
 
 
-def parse_record(log: str, uuids: Optional[Set[str]]=None, endpoints: Optional[Set[str]]=None) -> Union[dict, None]:
+def parse_record(log: str,
+                 uuids: Optional[Set[str]]=None,
+                 endpoints: Optional[Set[str]]=None,
+                 utms: Optional[Set[str]]=None
+                 ) -> Union[dict, None]:
     """
     Parse a single log line into a structured dictionary.
 
@@ -150,6 +171,7 @@ def parse_record(log: str, uuids: Optional[Set[str]]=None, endpoints: Optional[S
         log: The log line string.
         uuids: Optional set of allowed UUIDs.
         endpoints: Optional set of allowed endpoints.
+        utms: Optional set of allowed UTM labels. Look in poll query for reference
 
     Returns:
         Dictionary of parsed log fields, or None if invalid.
@@ -166,6 +188,7 @@ def parse_record(log: str, uuids: Optional[Set[str]]=None, endpoints: Optional[S
     data['uuid'], data['utm_source'], data['rb_clickid'] = parse_query(parsed_url)
 
     if not is_uuid_valid(data['uuid'], uuids): return None
+    if not is_valid_utm(data['utm_source'], utms): return None
 
     data['datetime'] = parse_datetime(data['datetime'])
     data['ip'] = parse_ips(data['ip'])
@@ -194,7 +217,7 @@ def export_chunk(
     chunk_df.to_parquet(chunk_file, index=False)
 
 
-def filtered_chunks(file_path, uuids, endpoints, chunk_size):
+def filtered_chunks(file_path, uuids, endpoints, utms, chunk_size):
     """
     Generate filtered chunks of parsed log data.
 
@@ -202,6 +225,7 @@ def filtered_chunks(file_path, uuids, endpoints, chunk_size):
         file_path: Path to the log file.
         uuids: Optional set of allowed UUIDs.
         endpoints: Optional set of allowed endpoints.
+        utms: Optional set of allowed UTM labels. Look in poll query for reference
         chunk_size: Number of records per chunk.
 
     Yields:
@@ -209,14 +233,14 @@ def filtered_chunks(file_path, uuids, endpoints, chunk_size):
     """
     with open(file_path, 'r', encoding='utf-8') as f:
         # Make a generator of valid logs
-        filtered = (data for line in f if (data:=parse_record(line, uuids, endpoints)) is not None)
+        filtered = (data for line in f if (data:=parse_record(line, uuids, endpoints, utms)) is not None)
 
         # Yield chunks until data is exhausted
         while batch := list(islice(filtered, chunk_size)):
             yield batch
 
 
-def validate_to_set(arg: Union[str, Iterable[str]]) -> set[str]:
+def validate_to_set(arg: Optional[Union[str, Iterable[str]]]) -> Optional[set[str]]:
     """
     Check if the argument is set and convert it to set if it is not.
 
@@ -225,7 +249,13 @@ def validate_to_set(arg: Union[str, Iterable[str]]) -> set[str]:
     Returns:
         Set of strings.
     """
-    return arg if isinstance(arg, (set, NoneType)) else set(arg)
+    if arg is None:
+        return None
+    if isinstance(arg, set):
+        return arg
+    if isinstance(arg, str):
+        return {arg}
+    return set(arg)
 
 
 @validate_call
@@ -233,6 +263,7 @@ def parse_logs_to_parquet(
         path: Path,
         output_path: Optional[Path] = Path(),
         uuids: Optional[Union[str, Iterable[str]]]=None,
+        utms: Optional[Union[str, Iterable[str]]]=None,
         endpoints: Optional[Union[str, Iterable[str]]]=None,
         chunk_size: Optional[int]=100_000,
         export_fields: Optional[Union[AllowedField, List[AllowedField]]] = None
@@ -244,7 +275,8 @@ def parse_logs_to_parquet(
         path: Path to the input log file.
         output_path: Path to the output directory (created if not exists).
         uuids: Optional set of allowed UUIDs.
-        endpoints: Optional set of allowed endpoints.
+        utms: Optional set of allowed UTM labels. Look in poll query for reference
+        endpoints: Optional set of allowed endpoints. Mostly you need /api/poll/full as responsible for init page load
         chunk_size: Number of log entries per output file.
         export_fields: Optional field(s) to export. If None, all parsed fields are included.
     """
@@ -252,9 +284,10 @@ def parse_logs_to_parquet(
         export_fields = [export_fields]
 
     uuids = validate_to_set(uuids)
+    utms = validate_to_set(utms)
     endpoints = validate_to_set(endpoints)
 
     output_path.mkdir(parents=True, exist_ok=True)
 
-    for i, chunk in enumerate(filtered_chunks(path, uuids, endpoints, chunk_size)):
+    for i, chunk in enumerate(filtered_chunks(path, uuids, endpoints, utms, chunk_size)):
         export_chunk(chunk, output_path, i, export_fields)

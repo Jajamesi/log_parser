@@ -11,6 +11,7 @@ and exporting the results to **Parquet** format for efficient storage and analys
 - **Filtering**:
   - By UUID
   - By endpoint
+  - By UTM
 - **Query parameter extraction**: Extracts `uuid`, `utm_source`, and `rb_clickid` from referer URLs.
 - **Chunked processing**: Processes logs in memory-efficient chunks.
 - **Parquet export**: Saves filtered logs as Apache Parquet files.
